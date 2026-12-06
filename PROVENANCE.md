@@ -42,13 +42,15 @@ reference context that exists only there (`CONFIG_NOMOUNT`, `CONFIG_FASTUH_KDP`,
 5. Restore the seven KernelSU inline-hook call sites from upstream 2.4.0
    (`fs/exec.c`, `fs/open.c`, `fs/read_write.c`, `fs/stat.c`, `kernel/reboot.c`,
    `kernel/sys.c`, `drivers/input/input.c`), which the 5.4 port dropped.
-6. SELinux hide and AVC log spoofing: planned. The upstream 2.4.0 hooks in
-   `security/selinux/{avc,hooks,selinuxfs,ss/services,status}.c` are assessed in
-   `docs/selinux-hide-avc-port.md`, with an uncompiled draft at
-   `patches/draft/030-selinux-hide-avc.patch`. Not part of the series yet.
-7. Build-time kallsyms removal: planned, not yet ported.
-8. `/proc/cmdline` spoofing: planned; upstream hooks `fs/proc/bootconfig.c`, which
-   does not exist in 5.4, so the hook belongs in `fs/proc/cmdline.c`.
+6. SELinux hide and AVC log spoofing: implemented as
+   `030-selinux-hide-avc.patch` for
+   `security/selinux/{avc,hooks,selinuxfs,ss/services,status}.c`. The port record
+   is `docs/selinux-hide-avc-port.md`.
+7. Build-time kallsyms removal: implemented as `040-kallsyms.patch`; the design
+   and evidence are in `docs/kallsyms-build-time-removal.md`.
+8. `/proc/cmdline` spoofing: implemented as `050-cmdline-spoof.patch`. Upstream
+   hooks `fs/proc/bootconfig.c`, which does not exist in 5.4, so the hook lives
+   in `fs/proc/cmdline.c`.
 9. `021-ksu-vfs-fstat-hook.patch`: adds `ksu_handle_vfs_fstat(fd, &stat->size)` in
    `vfs_statx_fd()` after the SUS_KSTAT block. This call site exists in the
    canonical 5.4 inline-hook patch and is required by BakaSU `main`; BakaSU

@@ -1,11 +1,11 @@
 # SUSFS 2.4.0 SELinux hide + AVC spoofing: 5.10 -> 5.4 port assessment
 
-Status: **draft.** The accompanying patch has not been compiled. It applies cleanly
-to the pristine tree (`git apply --check`), but it is deliberately not listed in
-`patches/series`. It becomes `030-selinux-hide-avc.patch` when B2 starts.
+Status: **implemented and validated.** The patch is
+`patches/030-selinux-hide-avc.patch`, part of `patches/series`, compiled under
+full LTO and CFI, and exercised on hardware.
 
-Draft: `patches/draft/030-selinux-hide-avc.patch` (991 lines, 802 insertions,
-5 files: avc.c, hooks.c, selinuxfs.c, ss/services.c, ss/status.c).
+Patch: `patches/030-selinux-hide-avc.patch` (5 files: avc.c, hooks.c,
+selinuxfs.c, ss/services.c, ss/status.c).
 
 Target tree: `/Users/vladimir/Projects/moonstone-susfs-kernel/work/kernel` (crDroid 14.0, `42e99ef7f`).
 Repo under assessment: `/Users/vladimir/Projects/susfs-240-qgki54`.
@@ -15,10 +15,9 @@ KernelSU side: BakaSU v4.2.0-rc3 `kernel/feature/selinux_hide.c` (2145 lines).
 
 ## 0. Repo state
 
-`patches/` contains only `series` (`010-susfs-core-2.4.0.patch`,
-`020-ksu-inline-hooks.patch`); the patch files themselves are absent, so the
-SELinux port described in README/PROVENANCE is planned, not present. This report
-and the draft `030-selinux-hide-avc.patch` are the first implementation.
+`patches/` carries the full series, and `030-selinux-hide-avc.patch` is the
+implementation described here. This report records the original assessment and
+the 5.10 to 5.4 mapping it was built from.
 
 ## 1. Upstream 5.10 hunks and their 5.4 counterparts
 

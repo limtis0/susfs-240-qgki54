@@ -1,6 +1,6 @@
 # SUSFS 2.4.0 backport for QGKI / non-GKI Linux 5.4
 
-Status: **work in progress.** It compiles against a 5.4.283 vendor tree and has not yet been boot-tested on hardware.
+Status: **validated on hardware.** It boots on a POCO X5 5G running crDroid 10.11 and Linux 5.4.283 QGKI, with BakaSU `main` and full LTO and CFI.
 
 This repository carries the kernel side of SUSFS 2.4.0 for Linux 5.4 vendor kernels, including the pieces the public 5.4 port omits.
 
@@ -8,12 +8,11 @@ In the current series (`patches/series`):
 
 - core SUSFS 2.4.0 (`sus_path` UID filter, priority UID filter, `sus_map`, `open_redirect`, kstat and mount logic)
 - the eight KernelSU inline-hook call sites that inline-hook forks enforce at build time
-
-Planned, not yet in the series:
-
-- SELinux hide and AVC log spoofing — draft at `patches/draft/030-selinux-hide-avc.patch`, analysis at `docs/selinux-hide-avc-port.md`; not compiled yet
+- SELinux hide and AVC log spoofing, covering the context oracle, the access query, the status page and hidden-type `setxattr`, which rejects a hidden type at the same stage as an unknown type
 - build-time removal of `ksu_*` / `susfs_*` names from the kallsyms table
 - `/proc/cmdline` spoofing for 5.4, which has no `/proc/bootconfig`
+
+On the reference device, `ksu_susfs show version` reports `v2.4.0`, the feature list contains every configured SUSFS feature, `/proc/kallsyms` exposes no KSU or SUSFS names, the cmdline spoof round-trips, and SELinux stays enforcing with no AVC denials from the hidden paths.
 
 It does not include KernelSU itself, a manager, or any userspace tooling.
 
