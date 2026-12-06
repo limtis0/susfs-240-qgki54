@@ -7,7 +7,7 @@ This repository carries the kernel side of SUSFS 2.4.0 for Linux 5.4 vendor kern
 In the current series (`patches/series`):
 
 - core SUSFS 2.4.0 (`sus_path` UID filter, priority UID filter, `sus_map`, `open_redirect`, kstat and mount logic)
-- the seven KernelSU inline-hook call sites that inline-hook forks enforce at build time
+- the eight KernelSU inline-hook call sites that inline-hook forks enforce at build time
 
 Planned, not yet in the series:
 
@@ -39,11 +39,16 @@ The tree must be a 5.4 vendor kernel. The series is generated against crDroid's
 
 ## KernelSU integration
 
-`020-ksu-inline-hooks.patch` adds the seven call sites that KernelSU inline-hook
+`020-ksu-inline-hooks.patch` adds seven call sites that KernelSU inline-hook
 forks expect: `setresuid`, `execveat`, `faccessat`, `sys_read`, `stat`,
-`sys_reboot`, `input_handle_event`. It was written against BakaSU v4.2.0-rc3,
-whose build-time hook check enforces them. Kernels using a KernelSU variant that
-hooks these paths itself do not need this patch.
+`sys_reboot`, `input_handle_event`. `021-ksu-vfs-fstat-hook.patch` adds the
+eighth call site, `ksu_handle_vfs_fstat`, in `vfs_statx_fd()`.
+
+These patches target BakaSU `main` (the eight-hook era, December 2026), which is
+the version synchronised with SUSFS 2.4.0. BakaSU v4.2.0-rc3 predates 2.4.0 by
+seven weeks: it only defines seven of them, so applying 021 against rc3 fails at
+link time with `undefined symbol: ksu_handle_vfs_fstat`. Kernels using a
+KernelSU variant that hooks these paths itself do not need this series.
 
 ## Provenance
 

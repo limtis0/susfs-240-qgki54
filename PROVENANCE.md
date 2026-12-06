@@ -49,6 +49,10 @@ reference context that exists only there (`CONFIG_NOMOUNT`, `CONFIG_FASTUH_KDP`,
 7. Build-time kallsyms removal: planned, not yet ported.
 8. `/proc/cmdline` spoofing: planned; upstream hooks `fs/proc/bootconfig.c`, which
    does not exist in 5.4, so the hook belongs in `fs/proc/cmdline.c`.
+9. `021-ksu-vfs-fstat-hook.patch`: adds `ksu_handle_vfs_fstat(fd, &stat->size)` in
+   `vfs_statx_fd()` after the SUS_KSTAT block. This call site exists in the
+   canonical 5.4 inline-hook patch and is required by BakaSU `main`; BakaSU
+   v4.2.0-rc3 does not define the symbol.
 
 ## Known upstream bug carried here
 

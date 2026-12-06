@@ -1,2 +1,3 @@
 010-susfs-core-2.4.0.patch
 020-ksu-inline-hooks.patch
+021-ksu-vfs-fstat-hook.patch
