@@ -5,7 +5,9 @@ TREE="${1:?usage: apply.sh <kernel-tree>}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERIES="$HERE/patches/series"
 
-[ -f "$SERIES" ] || { echo "missing $SERIES" >&2; exit 1; }
+[ -f "$SERIES" ] || {
+    echo "missing $SERIES" >&2; exit 1
+}
 
 while IFS= read -r entry; do
     [ -n "$entry" ] || continue

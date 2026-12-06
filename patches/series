@@ -1,3 +1,6 @@
 010-susfs-core-2.4.0.patch
 020-ksu-inline-hooks.patch
 021-ksu-vfs-fstat-hook.patch
+030-selinux-hide-avc.patch
+040-kallsyms.patch
+050-cmdline-spoof.patch

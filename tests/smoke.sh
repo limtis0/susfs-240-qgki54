@@ -114,8 +114,8 @@ add_kernelsu_makefile_entry() {
     local tree_path="$1"
     local makefile="$tree_path/drivers/Makefile"
 
-    if ! grep -q 'obj-$(CONFIG_KSU) += kernelsu/' "$makefile"; then
-        printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >>"$makefile"
+    if ! grep -q "obj-\$(CONFIG_KSU) += kernelsu/" "$makefile"; then
+        printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >>"$makefile"
     fi
 }
 
