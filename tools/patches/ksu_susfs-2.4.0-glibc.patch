@@ -1,0 +1,55 @@
+From: SUSFS 2.4.0 userspace CLI glibc compatibility
+Subject: [PATCH] ksu_susfs: use POSIX struct timespec members on glibc
+
+The upstream CLI is built with the Android NDK/bionic, which exposes
+st_atime_nsec, st_mtime_nsec, st_ctime_nsec, st_atimensec, st_mtimensec and
+st_ctimensec directly on struct stat. glibc only exposes the POSIX.1-2008
+struct timespec members st_atim.tv_nsec, st_mtim.tv_nsec and st_ctim.tv_nsec
+(the st_atime/st_mtime/st_ctime second fields are macros to tv_sec in both).
+This patch changes only those six field accesses; the values written are
+identical.
+
+--- a/features/sus_kstat.c
++++ b/features/sus_kstat.c
+@@ -57,11 +57,11 @@
+ 	info->spoofed_nlink = sb->st_nlink;
+ 	info->spoofed_size = sb->st_size;
+ 	info->spoofed_atime_tv_sec = sb->st_atime;
+-	info->spoofed_atime_tv_nsec = sb->st_atime_nsec;
++	info->spoofed_atime_tv_nsec = sb->st_atim.tv_nsec;
+ 	info->spoofed_mtime_tv_sec = sb->st_mtime;
+-	info->spoofed_mtime_tv_nsec = sb->st_mtime_nsec;
++	info->spoofed_mtime_tv_nsec = sb->st_mtim.tv_nsec;
+ 	info->spoofed_ctime_tv_sec = sb->st_ctime;
+-	info->spoofed_ctime_tv_nsec = sb->st_ctime_nsec;
++	info->spoofed_ctime_tv_nsec = sb->st_ctim.tv_nsec;
+ 	info->spoofed_blksize = sb->st_blksize;
+ 	info->spoofed_blocks = sb->st_blocks;
+ }
+@@ -196,7 +196,7 @@
+ 			print_help();
+ 			return -EINVAL;
+ 		}
+-		sb.st_atimensec = atime_nsec;
++		sb.st_atim.tv_nsec = atime_nsec;
+ 		info.flags |= KSTAT_SPOOF_ATIME_TV_NSEC;
+ 	}
+ 	/* mtime */
+@@ -216,7 +216,7 @@
+ 			print_help();
+ 			return -EINVAL;
+ 		}
+-		sb.st_mtimensec = mtime_nsec;
++		sb.st_mtim.tv_nsec = mtime_nsec;
+ 		info.flags |= KSTAT_SPOOF_MTIME_TV_NSEC;
+ 	}
+ 	/* ctime */
+@@ -236,7 +236,7 @@
+ 			print_help();
+ 			return -EINVAL;
+ 		}
+-		sb.st_ctimensec = ctime_nsec;
++		sb.st_ctim.tv_nsec = ctime_nsec;
+ 		info.flags |= KSTAT_SPOOF_CTIME_TV_NSEC;
+ 	}
+ 	/* blocks */
