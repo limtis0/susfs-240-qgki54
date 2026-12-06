@@ -42,18 +42,30 @@ reference context that exists only there (`CONFIG_NOMOUNT`, `CONFIG_FASTUH_KDP`,
 5. Restore the seven KernelSU inline-hook call sites from upstream 2.4.0
    (`fs/exec.c`, `fs/open.c`, `fs/read_write.c`, `fs/stat.c`, `kernel/reboot.c`,
    `kernel/sys.c`, `drivers/input/input.c`), which the 5.4 port dropped.
-6. SELinux hide and AVC log spoofing: ported from upstream 2.4.0's
-   `security/selinux/{avc,hooks,selinuxfs,ss/services,status}.c`.
-7. Build-time kallsyms removal: ported from upstream 2.4.0's `scripts/kallsyms.c`
-   and `scripts/link-vmlinux.sh`.
-8. `/proc/cmdline` spoofing: upstream hooks `fs/proc/bootconfig.c`, which does not
-   exist in 5.4; the hook lives in `fs/proc/cmdline.c` instead.
+6. SELinux hide and AVC log spoofing: planned. The upstream 2.4.0 hooks in
+   `security/selinux/{avc,hooks,selinuxfs,ss/services,status}.c` are assessed in
+   `docs/selinux-hide-avc-port.md`, with an uncompiled draft at
+   `patches/draft/030-selinux-hide-avc.patch`. Not part of the series yet.
+7. Build-time kallsyms removal: planned, not yet ported.
+8. `/proc/cmdline` spoofing: planned; upstream hooks `fs/proc/bootconfig.c`, which
+   does not exist in 5.4, so the hook belongs in `fs/proc/cmdline.c`.
 
 ## Known upstream bug carried here
 
 `fs/susfs.c` does not compile with `CONFIG_KSU_SUSFS_ENABLE_LOG=n`:
 `SUSFS_LOGI_RL` is undefined in that configuration. The series fixes the macro
 rather than forcing logging on.
+
+### `SUSFS_LOGI_RL` with `CONFIG_KSU_SUSFS_ENABLE_LOG=n`
+
+Upstream 2.4.0 defines `SUSFS_LOGI_RL` and `SUSFS_LOGE_RL` only inside the
+`CONFIG_KSU_SUSFS_ENABLE_LOG` branch, but `susfs_add_sus_type()` and
+`susfs_add_sus_av_rule()` use `SUSFS_LOGI_RL` unconditionally, so the file
+fails to build when logging is off. `vendor/fs/susfs.c` now defines both
+ratelimited macros as no-ops in the `#else` branch, under a
+`LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)` guard so the change stays
+scoped to this 5.4 backport. The logging branch is untouched and logging
+remains off: 6 added lines, no behaviour change.
 
 ## Licensing
 
