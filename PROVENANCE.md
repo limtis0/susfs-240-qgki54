@@ -1,0 +1,60 @@
+# Provenance
+
+## Upstream
+
+- Project: SUSFS (`susfs4ksu`)
+- Author: simonpunk
+- Repository: https://gitlab.com/simonpunk/susfs4ksu
+- Branch: `gki-android13-5.10`
+- Commit: `bd01caf9ca7c20a2aa87499850c3cc109d9ab88c` (2026-12-05)
+- Version: `SUSFS_VERSION "v2.4.0"`
+
+The files in `vendor/` are upstream 2.4.0. `include/linux/susfs.h` is byte-identical
+to upstream. `fs/susfs.c` carries 48 added and 4 removed lines, every one a 5.4
+compatibility change: `vmalloc.h`, `kfree_rcu` for pre-5.3, `LINUX_VERSION_CODE`
+gates for fsnotify callback signatures (4.18/5.2/5.9), and `fsnotify_add_mark`
+versus `fsnotify_add_inode_mark`. `include/linux/susfs_def.h` differs by three
+lines (`bits.h` to `cred.h`, and `__kuid_val(current_uid())`).
+
+## 5.4 port base
+
+- Project: `midori01/susfs4ksu`
+- Branch: `qgki-android11-5.4`
+- Commit: `cdfac19387f2ca69329c3f12b545c9a1ff1cd989` (2026-12-05)
+- Relationship: upstream history plus three commits by midori01:
+  `chore: Drop unrelated files`, `kernel: Adapt susfs.c and susfs_def.h for non-GKI`,
+  `kernel_patches: Add de-inlined hooks SUSFS for qgki-android11-5.4`
+
+That branch was generated against a Samsung OneUI 5.4 vendor tree. Four hunks
+reference context that exists only there (`CONFIG_NOMOUNT`, `CONFIG_FASTUH_KDP`,
+`@fs.sec`, `linux/task_integrity.h`); this repository rewrites them for stock 5.4.
+
+## Deltas applied here
+
+1. `fs/Makefile`: add `obj-$(CONFIG_KSU_SUSFS) += susfs.o`. The port relies on a
+   `CONFIG_NOMOUNT` anchor that does not exist here; without this line there is no
+   build rule for `fs/susfs.c`.
+2. `fs/namespace.c`: relocate the include block and the `susfs_def.h` guard.
+3. `fs/namespace.c`: drop the hunk that adds `VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT`
+   inside the Samsung `CONFIG_FASTUH_KDP` branch. The non-FASTUH equivalent is
+   present and applies.
+4. `fs/proc/base.c`: relocate the include block.
+5. Restore the seven KernelSU inline-hook call sites from upstream 2.4.0
+   (`fs/exec.c`, `fs/open.c`, `fs/read_write.c`, `fs/stat.c`, `kernel/reboot.c`,
+   `kernel/sys.c`, `drivers/input/input.c`), which the 5.4 port dropped.
+6. SELinux hide and AVC log spoofing: ported from upstream 2.4.0's
+   `security/selinux/{avc,hooks,selinuxfs,ss/services,status}.c`.
+7. Build-time kallsyms removal: ported from upstream 2.4.0's `scripts/kallsyms.c`
+   and `scripts/link-vmlinux.sh`.
+8. `/proc/cmdline` spoofing: upstream hooks `fs/proc/bootconfig.c`, which does not
+   exist in 5.4; the hook lives in `fs/proc/cmdline.c` instead.
+
+## Known upstream bug carried here
+
+`fs/susfs.c` does not compile with `CONFIG_KSU_SUSFS_ENABLE_LOG=n`:
+`SUSFS_LOGI_RL` is undefined in that configuration. The series fixes the macro
+rather than forcing logging on.
+
+## Licensing
+
+SUSFS is GPL-2.0. Kernel patches derived from it remain GPL-2.0. See `LICENSE`.

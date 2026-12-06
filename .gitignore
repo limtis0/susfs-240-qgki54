@@ -1,0 +1,6 @@
+out/
+work/
+*.o
+*.ko
+*.rej
+*.orig
