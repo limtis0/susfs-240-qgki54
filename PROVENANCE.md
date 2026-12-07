@@ -39,22 +39,31 @@ reference context that exists only there (`CONFIG_NOMOUNT`, `CONFIG_FASTUH_KDP`,
    inside the Samsung `CONFIG_FASTUH_KDP` branch. The non-FASTUH equivalent is
    present and applies.
 4. `fs/proc/base.c`: relocate the include block.
-5. Restore the seven KernelSU inline-hook call sites from upstream 2.4.0
+5. Restore the eight KernelSU inline-hook call sites from upstream 2.4.0
    (`fs/exec.c`, `fs/open.c`, `fs/read_write.c`, `fs/stat.c`, `kernel/reboot.c`,
    `kernel/sys.c`, `drivers/input/input.c`), which the 5.4 port dropped.
+   `020-ksu-inline-hooks.patch` carries the seven upstream sites;
+   `021-ksu-vfs-fstat-hook.patch` adds `ksu_handle_vfs_fstat(fd, &stat->size)`
+   in `vfs_statx_fd()` after the SUS_KSTAT block, the eighth site expected by
+   BakaSU `main`.
 6. SELinux hide and AVC log spoofing: implemented as
    `030-selinux-hide-avc.patch` for
    `security/selinux/{avc,hooks,selinuxfs,ss/services,status}.c`. The port record
    is `docs/selinux-hide-avc-port.md`.
-7. Build-time kallsyms removal: implemented as `040-kallsyms.patch`; the design
-   and evidence are in `docs/kallsyms-build-time-removal.md`.
+7. Build-time kallsyms removal: implemented as `040-kallsyms.patch`. It adds
+   the `--ksu-susfs-symbol-hide` flag to `scripts/kallsyms.c` and passes it
+   from `scripts/link-vmlinux.sh`. `ksu_susfs_symbol_prefixes[]` is upstream's
+   `ksu_susfs_prefixes[]`, 517 entries copied verbatim from SUSFS 2.4.0
+   (branch `gki-android13-5.10`, commit
+   `bd01caf9ca7c20a2aa87499850c3cc109d9ab88c`, file
+   `kernel_patches/50_add_susfs_in_gki-android13-5.10.patch`, the
+   `scripts/kallsyms.c` and `scripts/link-vmlinux.sh` hunks). The second table,
+   `ksu_susfs_name_prefixes[]`, is 010's runtime family list in the same
+   spelling plus `__initcall_kernelsu`. Design and evidence are in
+   `docs/kallsyms-build-time-removal.md`.
 8. `/proc/cmdline` spoofing: implemented as `050-cmdline-spoof.patch`. Upstream
    hooks `fs/proc/bootconfig.c`, which does not exist in 5.4, so the hook lives
    in `fs/proc/cmdline.c`.
-9. `021-ksu-vfs-fstat-hook.patch`: adds `ksu_handle_vfs_fstat(fd, &stat->size)` in
-   `vfs_statx_fd()` after the SUS_KSTAT block. This call site exists in the
-   canonical 5.4 inline-hook patch and is required by BakaSU `main`; BakaSU
-   v4.2.0-rc3 does not define the symbol.
 
 ## Known upstream bug carried here
 

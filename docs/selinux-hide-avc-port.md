@@ -1,30 +1,22 @@
-# SUSFS 2.4.0 SELinux hide + AVC spoofing: 5.10 -> 5.4 port assessment
+# SUSFS 2.4.0 SELinux hide + AVC spoofing: 5.10 -> 5.4 port
 
-Status: **implemented and validated.** The patch is
-`patches/030-selinux-hide-avc.patch`, part of `patches/series`, compiled under
-full LTO and CFI, and exercised on hardware.
+Patch: `patches/030-selinux-hide-avc.patch` (791 insertions, 2 deletions, five
+files: `avc.c`, `hooks.c`, `selinuxfs.c`, `ss/services.c`, `ss/status.c`). It is
+in `patches/series`, builds under full LTO and CFI, and runs on the reference
+device.
 
-Patch: `patches/030-selinux-hide-avc.patch` (5 files: avc.c, hooks.c,
-selinuxfs.c, ss/services.c, ss/status.c).
-
-Target tree: `/Users/vladimir/Projects/moonstone-susfs-kernel/work/kernel` (crDroid 14.0, `42e99ef7f`).
-Repo under assessment: `/Users/vladimir/Projects/susfs-240-qgki54`.
+Kernel tree: crDroid 14.0 at `42e99ef7f` (Linux 5.4.283).
 Upstream: susfs4ksu `gki-android13-5.10` @ `bd01caf`, file
-`kernel_patches/50_add_susfs_in_gki-android13-5.10.patch` (hunks at lines 3005-3982).
-KernelSU side: BakaSU v4.2.0-rc3 `kernel/feature/selinux_hide.c` (2145 lines).
-
-## 0. Repo state
-
-`patches/` carries the full series, and `030-selinux-hide-avc.patch` is the
-implementation described here. This report records the original assessment and
-the 5.10 to 5.4 mapping it was built from.
+`kernel_patches/50_add_susfs_in_gki-android13-5.10.patch` (hunks at lines
+3005-3982).
+KernelSU: BakaSU `main` `8b98ae91`, `kernel/feature/selinux_hide/`.
 
 ## 1. Upstream 5.10 hunks and their 5.4 counterparts
 
 | # | File (5.10) | Hunk | What it does | Structures used | 5.4 difference |
 |---|---|---|---|---|---|
 | 1 | `security/selinux/avc.c` 3005-3016 | include block | extern `susfs_ksu_sid`, `susfs_priv_app_sid`, `susfs_is_avc_log_spoofing_enabled` | `struct static_key_false` | none; needs `linux/jump_label.h` explicitly in 5.4 |
-| 2 | `avc.c` 3018-3046 | `avc_audit_post_callback()` | when `sad->tsid == susfs_ksu_sid`, print `tsid=<priv_app_sid>` or `tcontext=u:r:priv_app:s0:c512,c768`, then jump past the real print | `common_audit_data`, `selinux_audit_data` (`state`, `ssid`, `tsid`, `tclass`, `denied`); **no `avc_node` involvement** | 5.4 body is the same logic but braces + `kfree(scontext)`; upstream leak when `rc==0` (fixed in draft) |
+| 2 | `avc.c` 3018-3046 | `avc_audit_post_callback()` | when `sad->tsid == susfs_ksu_sid`, print `tsid=<priv_app_sid>` or `tcontext=u:r:priv_app:s0:c512,c768`, then jump past the real print | `common_audit_data`, `selinux_audit_data` (`state`, `ssid`, `tsid`, `tclass`, `denied`); **no `avc_node` involvement** | 5.4 body is the same logic but braces + `kfree(scontext)`; upstream leaks `scontext` when `rc==0` (fixed here) |
 | 3 | `hooks.c` 3048-3066 | extern block after `struct selinux_state selinux_state;` | `ksu_selinux_hide_running`, `susfs_security_context_to_sid(_force)` | `selinux_state` | 5.4 defines `selinux_state` under `CONFIG_QCOM_RTIC __rticdata`; externs unaffected |
 | 4 | `hooks.c` 3068-3222 | clone of `selinux_inode_setxattr` + `post_setxattr` | alternate setxattr path that resolves labels through the SUSFS context lookup (hidden types fail with EINVAL), app UID (>=10000) + hide-running gate; swaps two `LSM_HOOK_INIT` entries | `inode_security_struct` (`sid`,`sclass`,`initialized`,`lock`), `superblock_security_struct` (`flags`,`sid`), `common_audit_data`, `has_cap_mac_admin` | `selinux_initialized(&state)` does not exist in 5.4; use `selinux_state.initialized`. Function signatures identical. `has_cap_mac_admin` present at hooks.c:3145 |
 | 5 | `hooks.c` 3224-3384 | clone of `selinux_setprocattr` | intercepts writes of `current` for app UIDs, resolves context through SUSFS lookup before `commit_creds`; swaps `setprocattr` hook | `task_security_struct` (`sid`,`exec_sid`,`create_sid`,`keycreate_sid`,`sockcreate_sid`) | same prototype in 5.4 (`hooks.c:6408`); comment refers to `selinux_bprm_set_creds` not `_for_exec` |
@@ -58,134 +50,74 @@ the 5.10 to 5.4 mapping it was built from.
   `:935`, `security_compute_av_user()` at `:1149`. That is why the upstream
   helper code ports with only locking/API changes.
 
-## 3. What BakaSU v4.2.0-rc3 needs from the kernel
+## 3. KernelSU contract
 
-All paths are `kernel/feature/selinux_hide.c` unless noted.
+`kernel/tools/susfs_compat.mk` in BakaSU `main` greps
+`security/selinux/hooks.c` for `ksu_selinux_hide_running`. When this patch is
+applied the name is present, so the build defines
+`KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE` and compiles
+`kernel/feature/selinux_hide/selinux_hide_susfs.c` (the manual-hook path)
+instead of `selinux_hide_auto.c`.
 
-Symbols it defines and upstream SUSFS reads (non-static because
-`KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE` makes `__maybe_static` empty):
+Symbols BakaSU provides and this patch reads:
 
-| Symbol | Line | Needed by |
-|---|---|---|
-| `ksu_selinux_hide_enabled` | 49 | selinuxfs.c (declared, not used in upstream hunk) |
-| `ksu_selinux_hide_running` | 51 | hooks.c, selinuxfs.c gates **and BakaSU's own build detection** (`kernel/tools/susfs_compat.mk` greps `security/selinux/hooks.c` for this name) |
-| `fake_status_initialize_key` (`struct static_key_false`) | 56 | selinuxfs.c late init |
-| `fake_status` (`struct page *`) | 61 | selinuxfs.c open hook |
-| `initialize_fake_status()` | 63, 788 | selinuxfs.c open hook |
-| `ksu_selinux_status_lock` (internal) | 62 | its own init |
+- `ksu_selinux_hide_running` (gate and build-time detection marker)
+- `fake_status` (`struct page *`), `fake_status_initialize_key`,
+  `initialize_fake_status()`
+- `susfs_ksu_sid`, `susfs_priv_app_sid` (`kernel/selinux/selinux.c`)
+- `susfs_is_current_ksu_domain()`
 
-Kernel-side requirements of its own (standalone) hook path, all skipped when the
-manual-hook marker is present:
+BakaSU keeps `ksu_selinux_status_lock` internal.
 
-- `struct security_hook_list`, `security_hook_heads.setprocattr`, `hp->lsm`,
-  `hp->hook.setprocattr`, `ksu_patch_text()` - setprocattr interception at
-  585-621; unhook at 432-445. Declares `extern setprocattr_fn ksu_orig_setprocattr` (298).
-- `extern ssize_t (*const write_op[])(...)` (550) or kallsyms `write_op` (548),
-  then `ksu_patch_text(&write_op[SEL_CONTEXT])` (559-577). It also duplicates
-  `enum sel_inos` locally (66-88) and indexes the array numerically - fragile if
-  the enum changes.
-- `extern struct file_operations sel_handle_status_ops` (393) or kallsyms (391);
-  patches `ops->open` (400-409).
-- `struct selinux_ss` fields: `policy_rwlock` (520), `latest_granting` (528),
-  `policydb` (531), `sidtab` (533) - via `fake_state.ss` (514).
-- Status page: `selinux_state.ss->status_lock` (794) and
-  `selinux_state.ss->status_page` (813) are only used in the branch gated by
-  `KSU_COMPAT_USE_SELINUX_STATE`, **which is never defined in this BakaSU release**
-  (grep over v4.2.0-rc3 finds no definition). For 5.4 it therefore falls to
-  `#elif defined(CONFIG_KALLSYMS_ALL)` (795-800) or `extern struct mutex
-  selinux_status_lock;` (802) - neither exists on 5.4 (see section 2).
-- SELinux service functions used in its standalone copies:
-  `security_context_to_sid` / `security_sid_to_context` /
-  `security_compute_av_user` / `avc_has_perm` with `&fake_state` / `&selinux_state`
-  (173, 177, 265, 322), plus `sidtab_destroy` (759) and its own local copies of
-  `context_struct_compute_av`, `avd_init`, `string_to_context_struct` (872-2145).
-- Kconfig: `kernel/Kconfig:104 config KSU_SUSFS` (bool, depends on
-  `THREAD_INFO_IN_TASK && 64BIT`), with per-feature switches at 169-238.
-  `KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE` is set by
-  `kernel/tools/susfs_compat.mk` when `ksu_selinux_hide_running` appears in
-  `security/selinux/hooks.c` - i.e. exactly when this 030 patch is applied.
+On 5.4, `kernel/tools/kernel_compat.mk` finds `struct selinux_state` in
+`security/selinux/include/security.h`, defines `KSU_COMPAT_HAS_SELINUX_STATE`,
+and BakaSU derives `KSU_COMPAT_USE_SELINUX_STATE` from it. Its
+`initialize_fake_status()` therefore takes `selinux_state.ss->status_lock` and
+`selinux_state.ss->status_page`, both of which exist in the 5.4 layout above.
+The fake status page needs no KernelSU-side change.
 
-**AVC log spoofing reader:** BakaSU has none. The reader is upstream `avc.c`
-(our hunk) gated by `susfs_is_avc_log_spoofing_enabled` (already defined in
-`vendor/fs/susfs.c:2220`), with the two SIDs supplied by KernelSU
-(`susfs_ksu_sid`, `susfs_priv_app_sid`; BakaSU defines both under
-`CONFIG_KSU_SUSFS` in `kernel/selinux/selinux.c:124-125`).
+AVC log spoofing has no KernelSU reader: the kernel's `avc.c` hunk reads
+`susfs_is_avc_log_spoofing_enabled` (defined in `vendor/fs/susfs.c`) and the
+two SIDs supplied by BakaSU.
 
-## 4. Ordered port plan (file by file)
+## 4. Implementation
 
-| Step | Work | Risk |
-|---|---|---|
-| 1 | `security/selinux/ss/services.c`: add the three externs; add seqno-preservation at `security_load_policy` (`:2208`,`:2282`) and `security_set_bools` (`:2986`); append the SUSFS lookup + compute_av block, rewritten for `state->ss` + `policy_rwlock`, `hashtab_search`, `avd_init(state,avd)`, `context_struct_to_sid()` | **High** - new policy-path code, lock discipline, hidden-type semantics |
-| 2 | `security/selinux/avc.c`: externs + `jump_label.h`; spoof branch in `avc_audit_post_callback` | Low |
-| 3 | `security/selinux/hooks.c`: externs; clone setxattr/post_setxattr and setprocattr with `selinux_state.initialized`; swap 2+1 LSM hook entries | Low-Medium (large verbatim copy; must track upstream fixes) |
-| 4 | `security/selinux/selinuxfs.c`: externs + `jump_label.h`; `sel_open_handle_status` fake page; `susfs_sel_write_context`/`susfs_sel_write_access` + wrappers; `write_op[]` entries | Low-Medium (table wiring; fake page lifetime) |
-| 5 | `security/selinux/ss/status.c`: extern + two KSU-domain bypasses using `state->ss->status_page/status_lock` | Low |
-| 6 | KernelSU side (outside this repo): add a 5.4 branch in `initialize_fake_status()` using `&selinux_state.ss->status_lock` and `selinux_state.ss->status_page` (or define a compat macro). Without it the second-stage call crashes or fails to link | **High / blocker for the fake status page only** |
-| 7 | Enable `CONFIG_KSU_SUSFS`, build, verify AVC spoofing with `dmesg`, `/sys/fs/selinux/{context,access,status}`, and a setxattr of a hidden type | Medium (runtime only) |
+| File | Change |
+|---|---|
+| `security/selinux/ss/services.c` | externs; seqno preservation at `security_load_policy()` (two sites) and `security_set_bools()`; SUSFS context-to-SID and compute_av helpers rewritten for `state->ss`, `policy_rwlock`, `hashtab_search`, `avd_init(state,avd)` and `context_struct_to_sid()` |
+| `security/selinux/avc.c` | `jump_label.h` and externs; spoof branch in `avc_audit_post_callback()`, with `scontext` freed on both paths |
+| `security/selinux/hooks.c` | externs; clones of setxattr/post_setxattr and setprocattr using `selinux_state.initialized`; swaps the LSM hook entries |
+| `security/selinux/selinuxfs.c` | externs and `jump_label.h`; fake status page in `sel_open_handle_status()`; context/access wrappers; `write_op[]` entries |
+| `security/selinux/ss/status.c` | two KSU-domain bypasses using `state->ss->status_page` and `state->ss->status_lock` |
 
-Estimate: 1 day for steps 1-5 with the draft patch as the base (most of the
-mechanical work is already done), half a day for step 6+7 on a device, plus
-review. The 1-2 day target is realistic for someone who knows this tree.
+## 5. Limitations
 
-## 5. Things that cannot be ported as-is / are unsafe
-
-1. **Fake status page on 5.4 (blocker, KernelSU side).** `selinux_status_lock`
-   and `selinux_status_page` are fields of the file-static `struct selinux_ss`;
-   no such symbols exist. BakaSU v4.2.0-rc3's `initialize_fake_status()` takes a
-   NULL mutex on 5.4 (KALLSYMS_ALL) or fails to link (otherwise). The kernel
-   patch cannot fix this alone because KernelSU owns `fake_status`. Fix: a
-   3-line 5.4 branch in `kernel/feature/selinux_hide.c` (use `selinux_state.ss`).
-   Consequence: fake `/sys/fs/selinux/status` is unavailable until then; the
-   AVC/context/seqno masking still works because `status.c` edits the real page.
-2. **Module builds.** None of `selinux_state`, `current_sid`, the new
-   `susfs_*` helpers, or `susfs_ksu_sid` are `EXPORT_SYMBOL`ed. SUSFS assumes
-   KernelSU is built into vmlinux. Exporting them would enlarge the ABI/kallsyms
-   surface and defeat the hiding goal. Do not "fix" this by exporting.
-3. **Policy seqno semantics.** 5.4 has no `selinux_policy` and no commit
-   callback; the port has to edit `security_load_policy()` directly while
-   holding `write_lock_irq()`. Getting the conditional wrong changes
-   `avdSeqNo` globally, which is detectable. `avc_ss_reset()` is monotonic, so
-   an unchanged seqno is safe.
-4. **Upstream AVC leak.** Upstream frees `scontext` only on the non-spoof path;
-   when the KSU SID resolves it leaks one string per spoofed audit record. The
-   draft frees it before the fixed `tcontext` print.
-5. **Locking model change.** 5.10 helpers rely on RCU (`rcu_read_lock`,
-   `-ESTALE` retry). A literal copy into 5.4 would either not compile or take
-   the wrong lock; the draft uses `read_lock(&state->ss->policy_rwlock)` and
-   `context_struct_to_sid()` (hash computation), with no retry loop.
-6. **Divergence from stock SELinux.** Steps 3-4 clone two stock functions. Any
-   future SELinux fixup (or vendor patch) must be mirrored or the hook silently
-   keeps old behaviour. Low probability in a frozen vendor tree.
-7. **`enum sel_inos` / `write_op[]` indexing.** Only relevant if KernelSU falls
-   back to its own hooks (no `ksu_selinux_hide_running` in hooks.c). With this
-   patch the compat flag is auto-set and the table is wired at compile time.
-8. **No kernel ABI/UAPI change** in any of the five files: no struct layout,
-   syscall, or exported symbol changes. The only ABI-adjacent risk is the
-   KernelSU symbol dependency described above.
-
-## 6. Draft patch
-
-`/tmp/selinux-port/030-selinux-hide-avc.patch` (991 lines, 802 insertions,
-3 deletions, 5 files):
-
-```
-security/selinux/avc.c         +25
-security/selinux/hooks.c       +334
-security/selinux/selinuxfs.c   +161
-security/selinux/ss/services.c +260/-3
-security/selinux/ss/status.c   +25
-```
-
-Validated with `git apply --check --cached` against pristine `42e99ef7f`
-(forward) and `git apply --check --reverse` against the edited worktree.
-`checkpatch.pl`: 0 errors, 29 style warnings (externs in .c, split strings,
-barriers without comments - all inherited from upstream style).
-Not build-tested, per instructions.
-
-Known gaps in the draft, intentional:
-- depends on KernelSU-provided `ksu_selinux_hide_running`, `fake_status`,
-  `fake_status_initialize_key`, `initialize_fake_status`, `susfs_ksu_sid`,
-  `susfs_priv_app_sid`, `susfs_is_current_ksu_domain` (same contract as upstream);
-- fake status page runtime is blocked by item 5.1 above;
-- no Kconfig/Makefile changes (KernelSU supplies `CONFIG_KSU_SUSFS`);
-- no device/runtime validation.
+1. **KernelSU symbol dependency.** The patch expects the symbols listed in
+   section 3. None of `selinux_state`, `current_sid`, the `susfs_*` helpers or
+   `susfs_ksu_sid` is `EXPORT_SYMBOL`ed: SUSFS assumes KernelSU is built into
+   vmlinux. Exporting them would enlarge the ABI and kallsyms surface and
+   defeat the hiding goal.
+2. **Policy seqno semantics.** 5.4 has no `selinux_policy` and no commit
+   callback, so the port edits `security_load_policy()` directly while holding
+   `write_lock_irq()`. Getting the conditional wrong changes `avdSeqNo`
+   globally, which is detectable. `avc_ss_reset()` is monotonic, so an
+   unchanged seqno is safe.
+3. **Upstream AVC leak.** Upstream frees `scontext` only on the non-spoof path;
+   when the KSU SID resolves it leaks one string per spoofed audit record. This
+   port frees it before the fixed `tcontext` print.
+4. **Locking model change.** The 5.10 helpers rely on RCU
+   (`rcu_read_lock`, `-ESTALE` retry). A literal copy would not compile or
+   would take the wrong lock; the port uses
+   `read_lock(&state->ss->policy_rwlock)` and `context_struct_to_sid()` (which
+   computes the hash), with no retry loop.
+5. **Divergence from stock SELinux.** The patch clones two stock functions
+   (`selinux_inode_setxattr`, `selinux_setprocattr`). Any future SELinux fixup
+   or vendor patch must be mirrored, or the hook silently keeps the old
+   behaviour. Low probability in a frozen vendor tree.
+6. **`enum sel_inos` / `write_op[]` indexing.** Only relevant if KernelSU falls
+   back to its own hooks (no `ksu_selinux_hide_running` in `hooks.c`). With
+   this patch the compat flag is auto-set and the table is wired at compile
+   time.
+7. **No kernel ABI/UAPI change.** No struct layout, syscall or exported symbol
+   changes in the five files. The only ABI-adjacent risk is the KernelSU symbol
+   dependency above.

@@ -12,6 +12,7 @@ repository.
 | Type | ELF 64-bit LSB executable, ARM aarch64, statically linked, stripped |
 | Size | 564,312 bytes |
 | SHA-256 | `bd0a4bab9f07b0023b589e12b5bce33eb4c4d8cfb5e89bb54e5209b31a04c135` |
+| Checksum file | `tools/ksu_susfs.sha256` |
 | Minimum kernel | GNU/Linux 3.7.0 (static glibc startup) |
 
 Intended install path on device:
@@ -33,28 +34,33 @@ before parsing any command.
 - CLI path inside the tree: `ksu_susfs/jni/` (`main.c`, `susfs_utils.c`,
   `features/*.c`, `includes/`, `Android.mk`, `Application.mk`)
 
-The checkout is made at `/tmp/susfs4ksu-240`. Only that checkout is read; the
-repository's `vendor/` and `patches/` are not touched.
+The checkout is made at `work/susfs4ksu-240` (git-ignored). Only that checkout is
+read; the repository's `vendor/` and `patches/` are not touched.
 
 ## Build
 
 ```
+docker build -t moonstone-kbuild:1 tools
 ./tools/build-ksu_susfs.sh
 ```
 
+`tools/Dockerfile` defines the build image: Ubuntu 22.04 with `binutils`,
+`ca-certificates`, `gcc-aarch64-linux-gnu`, `git`, `make` and `patch`. Set
+`IMAGE` to use a different tag.
+
 The script is idempotent: it clones or checks out the commit if needed, copies
 the CLI sources into a fresh scratch directory inside the Docker volume, applies
-the compatibility patch, builds, and overwrites `tools/ksu_susfs`. Running it
-twice produces the same SHA-256.
+the compatibility patch, builds, verifies the result against
+`tools/ksu_susfs.sha256`, and overwrites `tools/ksu_susfs`. Running it twice
+produces the same SHA-256.
 
 Environment:
 
-- Image: `moonstone-kbuild:1` (Ubuntu 22.04.5 LTS, aarch64, gcc 11.4.0)
+- Image: `moonstone-kbuild:1`, built from `tools/Dockerfile`
 - Volume: `b1-cli` (new scratch volume; recreated as needed)
-- Compiler: `aarch64-linux-gnu-gcc`. The image already has
-  `/usr/bin/aarch64-linux-gnu-gcc` (a symlink to gcc 11 because the image is
-  itself arm64). If it is missing the script runs
-  `apt-get install -y gcc-aarch64-linux-gnu`.
+- Compiler: `aarch64-linux-gnu-gcc` from the image. The script checks it with
+  `docker run --rm "$IMAGE" aarch64-linux-gnu-gcc --version` and stops if it is
+  missing.
 
 The compile line is the C sources from `Android.mk` (`main.c`, `susfs_utils.c`,
 `features/*.c`):
@@ -74,7 +80,7 @@ The build runs inside the container as:
 
 ```
 docker run --rm \
-    -v <checkout>/ksu_susfs:/src:ro \
+    -v work/susfs4ksu-240/ksu_susfs:/src:ro \
     -v tools/compat:/compat:ro \
     -v tools/patches:/patches:ro \
     -v tools:/out \
@@ -84,6 +90,16 @@ docker run --rm \
 
 The script verifies the result with `readelf`: machine `AArch64` and no
 `NEEDED` entries (i.e. not dynamically linked).
+
+## Checksum
+
+`tools/ksu_susfs.sha256` stores the expected digest. The build compares the new
+binary against it and fails with `checksum mismatch` if they differ. To check a
+binary by hand:
+
+```
+shasum -a 256 tools/ksu_susfs
+```
 
 ## Glibc compatibility edits
 
@@ -149,7 +165,9 @@ on a kernel without SUSFS it prints
 
 ```
 tools/ksu_susfs                              static arm64 binary
+tools/ksu_susfs.sha256                       expected binary digest
 tools/build-ksu_susfs.sh                     reproducible build script
+tools/Dockerfile                             build image (Ubuntu 22.04 + cross gcc)
 tools/patches/ksu_susfs-2.4.0-glibc.patch    struct stat compatibility edits
 tools/compat/android/log.h                   local <android/log.h> stub
 ```

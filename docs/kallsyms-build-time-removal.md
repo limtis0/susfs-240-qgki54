@@ -1,14 +1,13 @@
 # Build-time removal of ksu_* / susfs_* names from the kallsyms table
 
-Status: **implemented and compile-tested.** `patches/040-kallsyms.patch` is not
-listed in `patches/series`; `010` + `020` + `021` + this patch builds and links
-a 5.4.283 vendor kernel (arm64, clang, LTO and CFI off for the gate).
+Status: **implemented and validated.** `patches/040-kallsyms.patch` is in
+`patches/series`; the full series builds a 5.4.283 vendor kernel (arm64, clang,
+full LTO and CFI) and the result boots on the reference device.
 
-Patch: `patches/040-kallsyms.patch` (699 lines, 620 insertions, 1 deletion, two
-files: `scripts/kallsyms.c`, `scripts/link-vmlinux.sh`).
+Patch: `patches/040-kallsyms.patch` (620 insertions, 1 deletion, two files:
+`scripts/kallsyms.c`, `scripts/link-vmlinux.sh`).
 
-Target tree: `/Users/vladimir/Projects/moonstone-susfs-kernel/work/kernel`
-(crDroid 14.0, `42e99ef7f`, Linux 5.4.283).
+Kernel tree: crDroid 14.0 at `42e99ef7f`, Linux 5.4.283.
 Upstream: susfs4ksu `gki-android13-5.10` @ `bd01caf`, file
 `kernel_patches/50_add_susfs_in_gki-android13-5.10.patch`, hunks
 `scripts/kallsyms.c` (lines 2421-2989) and `scripts/link-vmlinux.sh`
@@ -48,8 +47,8 @@ flag is controlled by the generated config, not by the environment.
 ## 3. The two prefix tables
 
 `ksu_susfs_symbol_prefixes[]` is upstream's `ksu_susfs_prefixes[]`, 517 entries,
-copied verbatim (attribution is in the comment above the table and in the patch
-header). It catches the names that carry no `ksu_`/`susfs_` prefix
+copied verbatim (attribution is in the comment above the table and in
+`PROVENANCE.md`). It catches the names that carry no `ksu_`/`susfs_` prefix
 (`anon_ksu_fops`, `fake_status`, `add_rule`, `cached_adbd_sid`, `do_get_info`,
 `reset_avc_cache`, ...).
 
@@ -98,12 +97,13 @@ behaves exactly as before: no build change, no `#ifdef` in the host tool.
 ## 5. Compile gate
 
 Docker `moonstone-kbuild:1`, `--platform linux/arm64`, fresh volume
-`b3-kallsyms`, clang/LLD, `-j8`. Deletions: LTO and CFI off, as required.
+`b3-kallsyms`, clang/LLD, `-j8`. The controlled comparison below was built with
+LTO and CFI off; the shipped series is also built with full LTO and CFI and
+boot-tested.
 
 ```
 git -C <kernel> archive HEAD | tar -x -C /build
-/repo/scripts/apply.sh /build                      # 010, 020, 021
-patch -p1 --forward < /repo/patches/040-kallsyms.patch
+/repo/scripts/apply.sh /build                      # full series, 040 included
 cp -a <BakaSU main>/. /build/KernelSU/
 ln -s ../KernelSU/kernel drivers/kernelsu
 make O=/build/out ARCH=arm64 CC=clang HOSTCC=gcc LD=ld.lld LLVM=1 LLVM_IAS=1 moonstone_defconfig
@@ -177,14 +177,12 @@ symbol in this build is `fs/susfs.o`'s own static.
 ## 6. Residual risk
 
 - **CFI** (`CONFIG_CFI_CLANG=y`, the default in `moonstone_defconfig`): handled by
-  unwrapping `__cfi_`. Not compiled here (the gate disables LTO/CFI); the
-  generated `__cfi_*` names are matched by prefix, which is the same mechanism
-  that is proven on the plain build.
-- **LTO** (`CONFIG_LTO_CLANG=y`, also default): not compiled here. ThinLTO
-  appends `.llvm.<hash>` to local names; prefix matching still drops
-  `ksu_foo.llvm.123`. It may also promote a static to a global without a suffix,
-  which the family list still catches. A full LTO build should be run before
-  shipping.
+  unwrapping `__cfi_`. The table counts above come from the non-CFI gate; the
+  shipped build uses CFI and boots.
+- **LTO** (`CONFIG_LTO_CLANG=y`, also default): ThinLTO appends `.llvm.<hash>`
+  to local names; prefix matching still drops `ksu_foo.llvm.123`. It may also
+  promote a static to a global without a suffix, which the family list still
+  catches. The shipped build uses full LTO and boots.
 - **Upstream list drift**: the 517 entries are from 2.4.0. A future KernelSU
   name outside the families is not dropped until the list is refreshed; the
   family list is what makes this unlikely.
