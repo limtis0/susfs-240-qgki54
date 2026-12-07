@@ -7,25 +7,57 @@ SUSFS_COMMIT="bd01caf9ca7c20a2aa87499850c3cc109d9ab88c"
 
 IMAGE="${IMAGE:-moonstone-kbuild:1}"
 VOLUME="${VOLUME:-b1-cli}"
-SUSFS_SRC="${SUSFS_SRC:-/tmp/susfs4ksu-240}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SUSFS_SRC="${SUSFS_SRC:-$PROJECT_ROOT/work/susfs4ksu-240}"
+
 OUT_BIN="$SCRIPT_DIR/ksu_susfs"
+OUT_TMP="$SCRIPT_DIR/ksu_susfs.new"
+SHA_FILE="$SCRIPT_DIR/ksu_susfs.sha256"
+trap 'rm -f "$OUT_TMP"' EXIT
 
 die() {
     echo "error: $*" >&2; exit 1
 }
 
+sha256_of() {
+    local path="$1"
+
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$path" | awk '{print $1}'
+    else
+        shasum -a 256 "$path" | awk '{print $1}'
+    fi
+}
+
+remove_tree() {
+    local path="$1"
+
+    case "$path" in
+        "" | / | "${HOME:-}" | "${HOME:-}/")
+            die "refusing to remove unsafe path: '$path'"
+            ;;
+    esac
+
+    rm -rf -- "$path"
+}
+
 require_docker_image() {
     command -v docker >/dev/null 2>&1 || die "docker is not installed"
     docker image inspect "$IMAGE" >/dev/null 2>&1 ||
-        die "image $IMAGE not found; build or load moonstone-kbuild:1 first"
+        die "image $IMAGE not found; build it with: docker build -t $IMAGE $SCRIPT_DIR"
+}
+
+require_cross_compiler() {
+    docker run --rm "$IMAGE" aarch64-linux-gnu-gcc --version >/dev/null 2>&1 ||
+        die "aarch64-linux-gnu-gcc not found in $IMAGE; rebuild the image from $SCRIPT_DIR/Dockerfile"
 }
 
 clone_sources_if_missing() {
     if [ ! -d "$SUSFS_SRC/.git" ]; then
         echo "[*] cloning $SUSFS_REPO_URL ($SUSFS_BRANCH)"
-        rm -rf "$SUSFS_SRC"
+        remove_tree "$SUSFS_SRC"
         git clone --depth 1 --branch "$SUSFS_BRANCH" \
             "$SUSFS_REPO_URL" "$SUSFS_SRC"
     fi
@@ -57,12 +89,6 @@ build_in_container() {
         -v "$SCRIPT_DIR:/out" \
         -v "$VOLUME:/work" \
         "$IMAGE" bash -euc '
-			if ! command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
-				apt-get update
-				DEBIAN_FRONTEND=noninteractive apt-get install -y \
-					--no-install-recommends gcc-aarch64-linux-gnu
-			fi
-
 			rm -rf /work/src
 			cp -a /src /work/src
 			cd /work/src/jni
@@ -76,13 +102,13 @@ build_in_container() {
 				-fstack-protector-strong -D_FORTIFY_SOURCE=2 \
 				-ffunction-sections -fdata-sections -Wl,--gc-sections \
 				-I /compat -I includes \
-				-o /out/ksu_susfs \
+				-o /out/ksu_susfs.new \
 				main.c susfs_utils.c features/*.c
 
-			chmod 0755 /out/ksu_susfs
+			chmod 0755 /out/ksu_susfs.new
 
-			readelf -h /out/ksu_susfs | grep -q "Machine:.*AArch64"
-			if readelf -d /out/ksu_susfs 2>/dev/null | grep -q NEEDED; then
+			readelf -h /out/ksu_susfs.new | grep -q "Machine:.*AArch64"
+			if readelf -d /out/ksu_susfs.new 2>/dev/null | grep -q NEEDED; then
 				echo "error: binary is dynamically linked" >&2
 				exit 1
 			fi
@@ -91,15 +117,29 @@ build_in_container() {
 		'
 }
 
+verify_binary_checksum() {
+    local expected
+    local actual
+
+    [ -f "$OUT_TMP" ] || die "build produced no binary"
+    [ -f "$SHA_FILE" ] || die "missing checksum file: $SHA_FILE"
+    expected="$(awk '{print $1}' "$SHA_FILE")"
+    actual="$(sha256_of "$OUT_TMP")"
+    [ "$expected" = "$actual" ] ||
+        die "checksum mismatch for $OUT_TMP: expected $expected, got $actual"
+    echo "[*] checksum verified: $actual"
+}
+
+install_binary() {
+    mv -f "$OUT_TMP" "$OUT_BIN"
+}
+
 report_binary_metadata() {
     local size
-    local sha
     local file_output
     [ -f "$OUT_BIN" ] || die "build produced no binary"
 
     size="$(stat -f%z "$OUT_BIN" 2>/dev/null || stat -c%s "$OUT_BIN")"
-    sha="$(shasum -a 256 "$OUT_BIN" 2>/dev/null | awk '{print $1}' ||
-        sha256sum "$OUT_BIN" | awk '{print $1}')"
 
     if command -v file >/dev/null 2>&1; then
         file_output="$(file "$OUT_BIN")"
@@ -112,15 +152,18 @@ report_binary_metadata() {
 
     echo "[+] $OUT_BIN"
     echo "    size:   $size bytes"
-    echo "    sha256: $sha"
+    echo "    sha256: $(sha256_of "$OUT_BIN")"
 }
 
 main() {
     require_docker_image
+    require_cross_compiler
     clone_sources_if_missing
     checkout_pinned_sources
     assert_sources_pinned
     build_in_container
+    verify_binary_checksum
+    install_binary
     report_binary_metadata
 }
 

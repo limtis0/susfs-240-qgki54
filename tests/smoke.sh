@@ -7,7 +7,7 @@ KERNEL_REPO="${1:?usage: smoke.sh <kernel-git-repo> <kusu-source-dir> [workdir]}
 KSU_SRC="${2:?usage: smoke.sh <kernel-git-repo> <kusu-source-dir> [workdir]}"
 WORK_DIR="${3:-$PROJECT_ROOT/out/smoke}"
 TARGET_ARCH="${ARCH:-arm64}"
-BUILD_JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}"
+BUILD_JOBS="${JOBS:-2}"
 KERNEL_MAKE="${MAKE:-make}"
 
 KERNEL_TREE="$WORK_DIR/kernel"
@@ -22,6 +22,7 @@ TOUCHED_KERNEL_OBJECTS=(
     fs/notify/fdinfo.o
     fs/open.o
     fs/proc/base.o
+    fs/proc/cmdline.o
     fs/proc/fd.o
     fs/proc/task_mmu.o
     fs/proc_namespace.o
@@ -63,7 +64,14 @@ require_kernelsu_source() {
 clear_workdir() {
     local work_dir="$1"
 
-    rm -rf "$work_dir"
+    case "$work_dir" in
+        "" | / | "${HOME:-}" | "${HOME:-}/")
+            echo "refusing to remove unsafe workdir: '$work_dir'" >&2
+            exit 1
+            ;;
+    esac
+
+    rm -rf -- "$work_dir"
 }
 
 create_kernel_tree_dir() {
@@ -157,7 +165,7 @@ enable_ksu_susfs_options() {
         -e KSU_SUSFS_OPEN_REDIRECT \
         -e KSU_SUSFS_SUS_MAP \
         -d KSU_SUSFS_ENABLE_LOG \
-        -d KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+        -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
 }
 
 refresh_kernel_config() {
