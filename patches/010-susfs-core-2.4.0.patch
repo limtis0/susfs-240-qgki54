@@ -980,7 +980,7 @@ index c72ee7d..b593756 100644
 +			len = strlen(tmp);
 +			if (copy_to_user(buffer, tmp, len))
 +				len = -EFAULT;
-+			kfree(tmp);
++			free_page((unsigned long)tmp);
 +			return len;
 +		}
 +	}
