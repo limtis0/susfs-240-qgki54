@@ -36,8 +36,9 @@ reference context that exists only there (`CONFIG_NOMOUNT`, `CONFIG_FASTUH_KDP`,
    build rule for `fs/susfs.c`.
 2. `fs/namespace.c`: relocate the include block and the `susfs_def.h` guard.
 3. `fs/namespace.c`: drop the hunk that adds `VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT`
-   inside the Samsung `CONFIG_FASTUH_KDP` branch. The non-FASTUH equivalent is
-   present and applies.
+   inside the Samsung `CONFIG_FASTUH_KDP` branch, and drop that branch: it
+   references `struct kdp_mount`, which exists only in Samsung's tree. The
+   non-FASTUH equivalent is unconditional.
 4. `fs/proc/base.c`: relocate the include block.
 5. Restore the eight KernelSU inline-hook call sites from upstream 2.4.0
    (`fs/exec.c`, `fs/open.c`, `fs/read_write.c`, `fs/stat.c`, `kernel/reboot.c`,

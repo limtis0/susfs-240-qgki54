@@ -679,7 +679,7 @@ index dac9610..d0d1f1d 100644
  static struct mount *alloc_vfsmnt(const char *name)
  {
  	struct mount *mnt = kmem_cache_zalloc(mnt_cache, GFP_KERNEL);
-@@ -612,6 +739,23 @@ struct mount *__lookup_mnt(struct vfsmount *mnt, struct dentry *dentry)
+@@ -612,6 +739,19 @@ struct mount *__lookup_mnt(struct vfsmount *mnt, struct dentry *dentry)
  	struct hlist_head *head = m_hash(mnt, dentry);
  	struct mount *p;
  
@@ -690,11 +690,7 @@ index dac9610..d0d1f1d 100644
 +	// - The solution here is simply to return the legit mount.
 +	if (susfs_is_current_proc_umounted()) {
 +		hlist_for_each_entry_rcu(p, head, mnt_hash)
-+#ifdef CONFIG_FASTUH_KDP
-+			if (p->mnt_id < DEFAULT_KSU_MNT_ID && ((struct kdp_mount *)(p->mnt_parent))->mnt == mnt && p->mnt_mountpoint == dentry)
-+#else
 +			if (p->mnt_id < DEFAULT_KSU_MNT_ID && &p->mnt_parent->mnt == mnt && p->mnt_mountpoint == dentry)
-+#endif
 +				return p;
 +		return NULL;
 +	}
